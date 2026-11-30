@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme {
+  /* Color palette — SOLERA Editorial Commerce */
+  --color-canvas: #F7F5F0;
+  --color-stone: #EFECE5;
+  --color-surface: #FDFCF9;
+  --color-ink: #181715;
+  --color-ink-muted: #57534E;
+  --color-ink-subtle: #8A847C;
+  --color-line: #E2DDD5;
+  --color-line-strong: #CFC8BC;
+
+  --color-terracotta: #B84A27;
+  --color-terracotta-dark: #9B3B1D;
+  --color-terracotta-soft: #F7EBE6;
+
+  --color-forest: #1E3A34;
+  --color-forest-dark: #162B27;
+  --color-forest-soft: #EBF2F0;
+
+  --color-success: #1F6B48;
+  --color-warning: #B26A00;
+  --color-danger: #B91C1C;
+
+  /* Typography */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, .font-editorial {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.02em;
+  }
+
+  /* Tabular numerals for prices, totals, counts, SKUs */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-terracotta);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #ECE8DF 25%, #F5F2EB 50%, #ECE8DF 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s infinite linear;
+}
