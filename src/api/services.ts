@@ -18,6 +18,7 @@ import type {
   CreateDiscountRequest,
   CreateSellerProductRequest,
   CreateWarehouseRequest,
+  ForgotPasswordRequest,
   LoginRequest,
   OAuthCallbackRequest,
   OAuthProvider,
@@ -31,6 +32,7 @@ import type {
   ProductSummary,
   ProductUploadUrlResponse,
   RegisterUserRequest,
+  ResetPasswordRequest,
   SellerMetricsResponse,
   SellerOnboardingRequest,
   SellerOnboardingResponse,
@@ -45,6 +47,8 @@ import type {
   UpdateUserProfileRequest,
   UserProfile,
   VerifyEmailCodeRequest,
+  VerifyPasswordResetRequest,
+  VerifyPasswordResetResponse,
   VerifyPhoneCodeRequest,
   WarehouseResponse,
 } from '@/types/api'
@@ -100,6 +104,24 @@ export const authApi = {
       body: data,
     }),
 
+  forgotPassword: (data: ForgotPasswordRequest) =>
+    apiRequest<SendPhoneCodeResponse>('/auth/password/forgot', {
+      method: 'POST',
+      body: data,
+    }),
+
+  verifyPasswordReset: (data: VerifyPasswordResetRequest) =>
+    apiRequest<VerifyPasswordResetResponse>('/auth/password/verify', {
+      method: 'POST',
+      body: data,
+    }),
+
+  resetPassword: (data: ResetPasswordRequest) =>
+    apiRequest<{ message?: string }>('/auth/password/reset', {
+      method: 'POST',
+      body: data,
+    }),
+
   logout: () =>
     apiRequest<void>('/auth/logout', {
       method: 'POST',
@@ -144,6 +166,34 @@ export const userApi = {
   updateMe: (data: UpdateUserProfileRequest) =>
     apiRequest<UserProfile>('/users/me', {
       method: 'PATCH',
+      body: data,
+      auth: true,
+    }),
+
+  sendAttachEmailCode: (data: SendEmailCodeRequest) =>
+    apiRequest<SendPhoneCodeResponse>('/users/me/email/send-code', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    }),
+
+  verifyAttachEmailCode: (data: VerifyEmailCodeRequest) =>
+    apiRequest<UserProfile>('/users/me/email/verify', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    }),
+
+  sendAttachPhoneCode: (data: SendPhoneCodeRequest) =>
+    apiRequest<SendPhoneCodeResponse>('/users/me/phone/send-code', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    }),
+
+  verifyAttachPhoneCode: (data: VerifyPhoneCodeRequest) =>
+    apiRequest<UserProfile>('/users/me/phone/verify', {
+      method: 'POST',
       body: data,
       auth: true,
     }),

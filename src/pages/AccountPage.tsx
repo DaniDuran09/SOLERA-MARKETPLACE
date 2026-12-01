@@ -4,8 +4,10 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   CheckCircle2,
   CreditCard,
+  Mail,
   MapPin,
   Plus,
+  Smartphone,
   Store,
   User,
 } from 'lucide-react'
@@ -21,6 +23,8 @@ import {
   ErrorState,
   FormField,
   Input,
+  Modal,
+  Select,
   StatusBadge,
 } from '@/components/ui/Primitives'
 import { useAuth } from '@/context/AuthContext'
@@ -40,6 +44,75 @@ export function AccountPage() {
   const [birthday, setBirthday] = useState(user?.birthday ?? '')
   const [addressModalOpen, setAddressModalOpen] = useState(false)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
+  const [attachModal, setAttachModal] = useState<'email' | 'phone' | null>(null)
+  const [attachStep, setAttachStep] = useState<'input' | 'otp'>('input')
+  const [attachEmail, setAttachEmail] = useState('')
+  const [attachCountry, setAttachCountry] = useState('MX')
+  const [attachPhone, setAttachPhone] = useState('')
+  const [attachCode, setAttachCode] = useState('')
+  const [attachBusy, setAttachBusy] = useState(false)
+  const [attachError, setAttachError] = useState<string | null>(null)
+
+  const openAttachModal = (kind: 'email' | 'phone') => {
+    setAttachModal(kind)
+    setAttachStep('input')
+    setAttachEmail('')
+    setAttachPhone('')
+    setAttachCode('')
+    setAttachError(null)
+  }
+
+  const handleAttachSendCode = async (e: FormEvent) => {
+    e.preventDefault()
+    setAttachError(null)
+    setAttachBusy(true)
+    try {
+      if (attachModal === 'email') {
+        const cleaned = attachEmail.trim().toLowerCase()
+        await userApi.sendAttachEmailCode({ email: cleaned })
+        setAttachEmail(cleaned)
+      } else {
+        const cleaned = attachPhone.replace(/\D/g, '')
+        await userApi.sendAttachPhoneCode({ country_code: attachCountry, phone_number: cleaned })
+        setAttachPhone(cleaned)
+      }
+      setAttachStep('otp')
+      toast.success('Código enviado', 'Ingresa los 5 dígitos para confirmar.')
+    } catch (err) {
+      setAttachError(err instanceof ApiError ? err.message : 'No pudimos enviar el código.')
+    } finally {
+      setAttachBusy(false)
+    }
+  }
+
+  const handleAttachVerify = async (e: FormEvent) => {
+    e.preventDefault()
+    setAttachError(null)
+    if (attachCode.trim().length !== 5) {
+      setAttachError('El código debe tener 5 dígitos.')
+      return
+    }
+    setAttachBusy(true)
+    try {
+      if (attachModal === 'email') {
+        await userApi.verifyAttachEmailCode({ email: attachEmail, code: attachCode.trim() })
+        toast.success('Correo vinculado', `${attachEmail} quedó verificado en tu cuenta.`)
+      } else {
+        await userApi.verifyAttachPhoneCode({
+          country_code: attachCountry,
+          phone_number: attachPhone,
+          code: attachCode.trim(),
+        })
+        toast.success('Teléfono vinculado', `${attachCountry} ${attachPhone} quedó verificado.`)
+      }
+      await refreshUser()
+      setAttachModal(null)
+    } catch (err) {
+      setAttachError(err instanceof ApiError ? err.message : 'Código incorrecto o expirado.')
+    } finally {
+      setAttachBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (user) {
@@ -196,13 +269,54 @@ export function AccountPage() {
                   <dd className="mt-0.5 font-mono text-ink">{user?.public_id ?? '—'}</dd>
                 </div>
                 <div>
-                  <dt className="text-ink-subtle">Teléfono verificado</dt>
-                  <dd className="mt-0.5 flex items-center gap-1.5 font-mono text-ink">
-                    <span>
-                      {user?.phone?.country_code} {user?.phone?.number ?? '—'}
-                    </span>
-                    {user?.phone?.validated && (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                  <dt className="text-ink-subtle">Correo electrónico</dt>
+                  <dd className="mt-1 flex items-center justify-between gap-2">
+                    {user?.email ? (
+                      <span className="flex items-center gap-1.5 font-mono text-ink">
+                        <span className="truncate">{user.email}</span>
+                        {user.email_validated && (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" />
+                        )}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-ink-muted">Sin vincular</span>
+                        <button
+                          type="button"
+                          onClick={() => openAttachModal('email')}
+                          className="inline-flex items-center gap-1 font-medium text-terracotta hover:underline"
+                        >
+                          <Mail className="h-3 w-3" />
+                          Vincular correo
+                        </button>
+                      </>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-ink-subtle">Teléfono</dt>
+                  <dd className="mt-1 flex items-center justify-between gap-2">
+                    {user?.phone?.number ? (
+                      <span className="flex items-center gap-1.5 font-mono text-ink">
+                        <span>
+                          {user.phone.country_code} {user.phone.number}
+                        </span>
+                        {user.phone.validated && (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" />
+                        )}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-ink-muted">Sin vincular</span>
+                        <button
+                          type="button"
+                          onClick={() => openAttachModal('phone')}
+                          className="inline-flex items-center gap-1 font-medium text-terracotta hover:underline"
+                        >
+                          <Smartphone className="h-3 w-3" />
+                          Vincular teléfono
+                        </button>
+                      </>
                     )}
                   </dd>
                 </div>
@@ -386,6 +500,111 @@ export function AccountPage() {
         onClose={() => setPaymentModalOpen(false)}
         addresses={addresses}
       />
+
+      {/* Attach Email / Phone Verification Modal */}
+      <Modal
+        open={Boolean(attachModal)}
+        onClose={() => setAttachModal(null)}
+        title={attachModal === 'email' ? 'Vincular correo electrónico' : 'Vincular teléfono'}
+        description={
+          attachStep === 'input'
+            ? 'Te enviaremos un código de 5 dígitos para verificar tu identidad.'
+            : 'Ingresa el código de 5 dígitos que recibiste.'
+        }
+        maxWidth="max-w-md"
+      >
+        {attachError && (
+          <div className="mb-4 rounded-[4px] border border-[#F2C3C3] bg-[#FDF6F6] px-3.5 py-2.5 text-xs text-danger">
+            {attachError}
+          </div>
+        )}
+
+        {attachStep === 'input' ? (
+          <form onSubmit={handleAttachSendCode} className="space-y-4">
+            {attachModal === 'email' ? (
+              <FormField label="Correo electrónico" htmlFor="attach_email" required>
+                <Input
+                  id="attach_email"
+                  type="email"
+                  placeholder="tu@correo.com"
+                  value={attachEmail}
+                  onChange={(e) => setAttachEmail(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </FormField>
+            ) : (
+              <div className="grid grid-cols-12 gap-3">
+                <FormField label="País" htmlFor="attach_country" className="col-span-5">
+                  <Select
+                    id="attach_country"
+                    value={attachCountry}
+                    onChange={(e) => setAttachCountry(e.target.value)}
+                  >
+                    <option value="MX">México (+52)</option>
+                    <option value="US">EE. UU. (+1)</option>
+                    <option value="CO">Colombia (+57)</option>
+                    <option value="ES">España (+34)</option>
+                  </Select>
+                </FormField>
+                <FormField label="Número" htmlFor="attach_phone" required className="col-span-7">
+                  <Input
+                    id="attach_phone"
+                    type="tel"
+                    inputMode="numeric"
+                    placeholder="5512345678"
+                    value={attachPhone}
+                    onChange={(e) => setAttachPhone(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                </FormField>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setAttachModal(null)}>
+                Cancelar
+              </Button>
+              <Button type="submit" loading={attachBusy}>
+                Enviar código
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleAttachVerify} className="space-y-4">
+            <FormField label="Código de verificación (5 dígitos)" htmlFor="attach_otp" required>
+              <Input
+                id="attach_otp"
+                inputMode="numeric"
+                maxLength={5}
+                placeholder="48291"
+                value={attachCode}
+                onChange={(e) => setAttachCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                className="font-mono text-center text-lg tracking-[0.4em]"
+                required
+                autoFocus
+              />
+            </FormField>
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachStep('input')
+                  setAttachCode('')
+                  setAttachError(null)
+                }}
+                className="text-xs text-ink-muted underline underline-offset-4 hover:text-ink"
+              >
+                Cambiar dato
+              </button>
+              <Button type="submit" loading={attachBusy}>
+                Verificar y vincular
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   )
 }

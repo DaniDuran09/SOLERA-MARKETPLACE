@@ -43,7 +43,7 @@ export function MessagesPage({ embedded = false }: { embedded?: boolean }) {
   const [draft, setDraft] = useState('')
   const [newChatOpen, setNewChatOpen] = useState(false)
   const [manualSellerId, setManualSellerId] = useState('')
-  const bottomRef = useRef<HTMLDivElement | null>(null)
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null)
 
   const catalogQuery = useQuery({
     queryKey: ['products', { page: 1, limit: 50 }],
@@ -107,9 +107,11 @@ export function MessagesPage({ embedded = false }: { embedded?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeConversation?.conversation_id, activeConversation?.unread_count])
 
-  // Auto-scroll to latest message
+  // Auto-scroll ONLY inside the messages container (never scrolls the whole page)
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = messagesContainerRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   }, [messages.length, activeConvId])
 
   const sendMutation = useMutation({
@@ -197,13 +199,13 @@ export function MessagesPage({ embedded = false }: { embedded?: boolean }) {
           }
         />
       ) : (
-        <div className="grid overflow-hidden rounded-[6px] border border-line bg-surface lg:h-[600px] lg:grid-cols-12">
+        <div className="grid h-[calc(100vh-230px)] min-h-[420px] max-h-[540px] overflow-hidden rounded-[6px] border border-line bg-surface lg:grid-cols-12">
           {/* Left: Conversation List */}
-          <aside className="flex flex-col border-b border-line bg-canvas/50 lg:col-span-4 lg:border-b-0 lg:border-r">
-            <div className="border-b border-line px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+          <aside className="flex min-h-0 flex-col border-b border-line bg-canvas/50 lg:col-span-4 lg:border-b-0 lg:border-r">
+            <div className="shrink-0 border-b border-line px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
               Bandeja ({conversations.length})
             </div>
-            <div className="divide-y divide-line overflow-y-auto">
+            <div className="min-h-0 flex-1 divide-y divide-line overflow-y-auto">
               {conversations.map((conv) => {
                 const counterpart = getCounterpartLabel(conv, mySellerId)
                 const selected = conv.conversation_id === activeConvId
@@ -241,11 +243,11 @@ export function MessagesPage({ embedded = false }: { embedded?: boolean }) {
           </aside>
 
           {/* Right: Active Thread */}
-          <section className="flex min-h-[420px] flex-col lg:col-span-8">
+          <section className="flex min-h-0 flex-col overflow-hidden lg:col-span-8">
             {activeConversation ? (
               <>
                 {/* Thread Header */}
-                <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3">
                   <div className="flex items-center gap-2.5">
                     {getCounterpartLabel(activeConversation, mySellerId).role === 'Vendedor' ? (
                       <Store className="h-4 w-4 text-ink-muted" strokeWidth={1.6} />
@@ -275,8 +277,11 @@ export function MessagesPage({ embedded = false }: { embedded?: boolean }) {
                   )}
                 </div>
 
-                {/* Messages Stream */}
-                <div className="flex-1 space-y-3 overflow-y-auto bg-canvas/40 px-5 py-5">
+                {/* Messages Stream (internal scroll only) */}
+                <div
+                  ref={messagesContainerRef}
+                  className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-canvas/40 px-5 py-4"
+                >
                   {messagesQuery.isLoading ? (
                     <div className="space-y-3">
                       <div className="skeleton-shimmer h-12 w-2/3 rounded" />
@@ -329,13 +334,12 @@ export function MessagesPage({ embedded = false }: { embedded?: boolean }) {
                       )
                     })
                   )}
-                  <div ref={bottomRef} />
                 </div>
 
                 {/* Message Composer */}
                 <form
                   onSubmit={handleSend}
-                  className="flex items-center gap-2 border-t border-line bg-surface px-4 py-3"
+                  className="flex shrink-0 items-center gap-2 border-t border-line bg-surface px-4 py-3"
                 >
                   <input
                     type="text"

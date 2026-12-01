@@ -18,9 +18,10 @@ import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import type { OAuthProvider } from '@/types/api'
 
-type AuthMode = 'login' | 'register'
+type AuthMode = 'login' | 'register' | 'forgot'
 type ContactChannel = 'email' | 'phone'
 type RegisterStep = 'contact' | 'otp' | 'profile'
+type ForgotStep = 'contact' | 'otp' | 'new_password'
 
 const COUNTRY_OPTIONS = [
   { code: 'MX', label: 'México (+52)' },
@@ -77,6 +78,13 @@ export function AuthPage() {
   const [mode, setMode] = useState<AuthMode>('login')
   const [channel, setChannel] = useState<ContactChannel>('email')
   const [registerStep, setRegisterStep] = useState<RegisterStep>('contact')
+  const [forgotStep, setForgotStep] = useState<ForgotStep>('contact')
+
+  // Forgot password state
+  const [resetOtp, setResetOtp] = useState('')
+  const [resetToken, setResetToken] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState('')
 
   // Shared contact fields
   const [email, setEmail] = useState('')
@@ -124,6 +132,13 @@ export function AuthPage() {
     if (nextMode === 'register') {
       setRegisterStep('contact')
       setOtpCode('')
+    }
+    if (nextMode === 'forgot') {
+      setForgotStep('contact')
+      setResetOtp('')
+      setResetToken('')
+      setNewPassword('')
+      setNewPasswordConfirm('')
     }
   }
 
@@ -195,6 +210,98 @@ export function AuthPage() {
           : `No se pudo iniciar la autenticación con ${provider}.`
       )
       setOauthLoading(null)
+    }
+  }
+
+  // ==========================================
+  // FORGOT PASSWORD (3 STEPS: FORGOT -> VERIFY -> RESET)
+  // ==========================================
+  const handleForgotSendCode = async (e: FormEvent) => {
+    e.preventDefault()
+    setErrorMsg(null)
+
+    const payload =
+      channel === 'email'
+        ? { email: email.trim().toLowerCase() }
+        : { country_code: countryCode, phone_number: phoneNumber.replace(/\D/g, '') }
+
+    if (channel === 'email' && !payload.email?.includes('@')) {
+      setErrorMsg('Ingresa un correo electrónico válido.')
+      return
+    }
+    if (channel === 'phone' && (!payload.phone_number || payload.phone_number.length < 8)) {
+      setErrorMsg('Ingresa un número telefónico válido (al menos 8 dígitos).')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const res = await authApi.forgotPassword(payload)
+      if (channel === 'email' && payload.email) setEmail(payload.email)
+      if (channel === 'phone' && payload.phone_number) setPhoneNumber(payload.phone_number)
+      setExpiresIn(res.expires_in_seconds ?? 300)
+      setForgotStep('otp')
+      toast.success(
+        'Código enviado',
+        res.message ?? 'Si tu cuenta existe, recibirás un código de 5 dígitos.'
+      )
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'No pudimos enviar el código.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleForgotVerifyCode = async (e: FormEvent) => {
+    e.preventDefault()
+    setErrorMsg(null)
+    const cleanedCode = resetOtp.trim()
+    if (cleanedCode.length !== 5) {
+      setErrorMsg('El código debe tener exactamente 5 dígitos.')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const res = await authApi.verifyPasswordReset(
+        channel === 'email'
+          ? { email, code: cleanedCode }
+          : { country_code: countryCode, phone_number: phoneNumber, code: cleanedCode }
+      )
+      setResetToken(res.reset_token)
+      setForgotStep('new_password')
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Código incorrecto o expirado.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleResetPassword = async (e: FormEvent) => {
+    e.preventDefault()
+    setErrorMsg(null)
+    if (newPassword.length < 8) {
+      setErrorMsg('La nueva contraseña debe tener al menos 8 caracteres.')
+      return
+    }
+    if (newPassword !== newPasswordConfirm) {
+      setErrorMsg('Las contraseñas no coinciden.')
+      return
+    }
+
+    setLoading(true)
+    try {
+      await authApi.resetPassword({
+        reset_token: resetToken,
+        new_password: newPassword,
+      })
+      toast.success('Contraseña actualizada', 'Ya puedes iniciar sesión con tu nueva contraseña.')
+      setLoginPassword('')
+      switchMode('login')
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'No pudimos actualizar tu contraseña.')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -537,6 +644,16 @@ export function AuthPage() {
                     </button>
                   </div>
                 </FormField>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => switchMode('forgot')}
+                    className="text-xs text-ink-muted underline underline-offset-4 transition-colors hover:text-terracotta"
+                  >
+                    ¿Olvidaste tu contraseña?
+                  </button>
+                </div>
 
                 <Button type="submit" size="lg" fullWidth loading={loading}>
                   <Lock className="h-4 w-4" strokeWidth={1.65} />
@@ -882,6 +999,229 @@ export function AuthPage() {
                   <Button type="submit" size="lg" fullWidth loading={loading}>
                     Crear cuenta y entrar
                     <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
+
+          {/* ================= FORGOT PASSWORD MODE ================= */}
+          {mode === 'forgot' && (
+            <div className="space-y-5 animate-fade-in">
+              <div className="flex items-center gap-2 text-[11px] font-medium tracking-wider uppercase">
+                <span className={forgotStep === 'contact' ? 'text-terracotta' : 'text-ink-subtle'}>
+                  01. Cuenta
+                </span>
+                <span className="text-line-strong">/</span>
+                <span className={forgotStep === 'otp' ? 'text-terracotta' : 'text-ink-subtle'}>
+                  02. Código
+                </span>
+                <span className="text-line-strong">/</span>
+                <span
+                  className={forgotStep === 'new_password' ? 'text-terracotta' : 'text-ink-subtle'}
+                >
+                  03. Nueva contraseña
+                </span>
+              </div>
+
+              {forgotStep === 'contact' && (
+                <form onSubmit={handleForgotSendCode} className="space-y-5">
+                  <div>
+                    <h2 className="font-editorial text-3xl font-normal text-ink">
+                      Recuperar contraseña
+                    </h2>
+                    <p className="mt-1.5 text-sm text-ink-muted">
+                      Te enviaremos un código de 5 dígitos para restablecer tu contraseña.
+                    </p>
+                  </div>
+
+                  <div className="flex gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setChannel('email')}
+                      className={`inline-flex items-center gap-1.5 rounded-[4px] border px-3 py-1.5 transition-colors ${
+                        channel === 'email'
+                          ? 'border-ink bg-ink text-surface font-medium'
+                          : 'border-line bg-surface text-ink-muted hover:border-ink hover:text-ink'
+                      }`}
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      Correo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChannel('phone')}
+                      className={`inline-flex items-center gap-1.5 rounded-[4px] border px-3 py-1.5 transition-colors ${
+                        channel === 'phone'
+                          ? 'border-ink bg-ink text-surface font-medium'
+                          : 'border-line bg-surface text-ink-muted hover:border-ink hover:text-ink'
+                      }`}
+                    >
+                      <Smartphone className="h-3.5 w-3.5" />
+                      SMS
+                    </button>
+                  </div>
+
+                  {channel === 'email' ? (
+                    <FormField label="Correo electrónico" htmlFor="forgot_email" required>
+                      <Input
+                        id="forgot_email"
+                        type="email"
+                        placeholder="tu@correo.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                      />
+                    </FormField>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+                      <FormField label="País" htmlFor="forgot_country" className="sm:col-span-5">
+                        <Select
+                          id="forgot_country"
+                          value={countryCode}
+                          onChange={(e) => setCountryCode(e.target.value)}
+                        >
+                          {COUNTRY_OPTIONS.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </FormField>
+                      <FormField
+                        label="Teléfono"
+                        htmlFor="forgot_phone"
+                        required
+                        className="sm:col-span-7"
+                      >
+                        <Input
+                          id="forgot_phone"
+                          type="tel"
+                          inputMode="numeric"
+                          placeholder="5512345678"
+                          value={phoneNumber}
+                          onChange={(e) => setPhoneNumber(e.target.value)}
+                          required
+                        />
+                      </FormField>
+                    </div>
+                  )}
+
+                  <Button type="submit" size="lg" fullWidth loading={loading}>
+                    Enviar código de recuperación
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </form>
+              )}
+
+              {forgotStep === 'otp' && (
+                <form onSubmit={handleForgotVerifyCode} className="space-y-5">
+                  <div>
+                    <h2 className="font-editorial text-3xl font-normal text-ink">
+                      Ingresa el código
+                    </h2>
+                    <p className="mt-1.5 text-sm text-ink-muted">
+                      Escribe el código de 5 dígitos enviado a{' '}
+                      <span className="font-mono font-medium text-ink">
+                        {channel === 'email' ? email : `${countryCode} ${phoneNumber}`}
+                      </span>
+                      .
+                    </p>
+                  </div>
+
+                  <FormField
+                    label="Código de verificación"
+                    htmlFor="forgot_otp"
+                    required
+                    hint={
+                      expiresIn > 0
+                        ? `Expira en ${Math.floor(expiresIn / 60)}:${String(expiresIn % 60).padStart(2, '0')}`
+                        : 'Puedes solicitar un nuevo código si expiró.'
+                    }
+                  >
+                    <Input
+                      id="forgot_otp"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      placeholder="48291"
+                      value={resetOtp}
+                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                      className="font-mono text-center text-lg tracking-[0.45em]"
+                      autoFocus
+                      required
+                    />
+                  </FormField>
+
+                  <Button type="submit" size="lg" fullWidth loading={loading}>
+                    Validar código
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+
+                  <div className="flex items-center justify-between pt-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep('contact')
+                        setResetOtp('')
+                        setErrorMsg(null)
+                      }}
+                      className="text-ink-muted underline underline-offset-4 hover:text-ink"
+                    >
+                      Cambiar contacto
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={(e) => void handleForgotSendCode(e)}
+                      className="font-medium text-terracotta hover:text-terracotta-dark disabled:opacity-50"
+                    >
+                      Reenviar código
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {forgotStep === 'new_password' && (
+                <form onSubmit={handleResetPassword} className="space-y-4">
+                  <div>
+                    <h2 className="font-editorial text-3xl font-normal text-ink">
+                      Nueva contraseña
+                    </h2>
+                    <p className="mt-1.5 text-sm text-ink-muted">
+                      Elige una contraseña segura de al menos 8 caracteres.
+                    </p>
+                  </div>
+
+                  <FormField label="Nueva contraseña" htmlFor="reset_new_pw" required>
+                    <Input
+                      id="reset_new_pw"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      placeholder="••••••••"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      autoFocus
+                      required
+                    />
+                  </FormField>
+
+                  <FormField label="Confirmar contraseña" htmlFor="reset_new_pw_confirm" required>
+                    <Input
+                      id="reset_new_pw_confirm"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      placeholder="••••••••"
+                      value={newPasswordConfirm}
+                      onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                      required
+                    />
+                  </FormField>
+
+                  <Button type="submit" size="lg" fullWidth loading={loading}>
+                    Guardar nueva contraseña
                   </Button>
                 </form>
               )}

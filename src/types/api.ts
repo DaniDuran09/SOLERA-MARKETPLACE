@@ -58,6 +58,33 @@ export interface LoginRequest {
   password: string
 }
 
+export interface ForgotPasswordRequest {
+  email?: string
+  country_code?: string
+  phone_number?: string
+}
+
+export interface VerifyPasswordResetRequest {
+  email?: string
+  country_code?: string
+  phone_number?: string
+  code: string
+}
+
+export interface VerifyPasswordResetResponse {
+  reset_token: string
+  expires_in: number
+}
+
+export interface ResetPasswordRequest {
+  reset_token?: string
+  email?: string
+  country_code?: string
+  phone_number?: string
+  code?: string
+  new_password: string
+}
+
 export type OAuthProvider = 'google' | 'github'
 
 export interface OAuthUrlResponse {
