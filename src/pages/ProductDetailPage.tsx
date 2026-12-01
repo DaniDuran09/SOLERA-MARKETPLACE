@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   ImageOff,
+  MessageSquare,
   Minus,
   Plus,
   ShieldCheck,
@@ -14,7 +15,7 @@ import {
   Truck,
 } from 'lucide-react'
 import { ApiError } from '@/api/client'
-import { cartApi, catalogApi } from '@/api/services'
+import { cartApi, catalogApi, chatApi } from '@/api/services'
 import { Button, ErrorState, StatusBadge } from '@/components/ui/Primitives'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
@@ -29,7 +30,7 @@ export function ProductDetailPage() {
   const { publicId } = useParams<{ publicId: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, user } = useAuth()
   const toast = useToast()
 
   const [activeImageIdx, setActiveImageIdx] = useState(0)
@@ -114,6 +115,32 @@ export function ProductDetailPage() {
       }
     },
   })
+
+  const startChatMutation = useMutation({
+    mutationFn: () =>
+      chatApi.createOrGetConversation({
+        seller_id: product!.seller_id!,
+        product_public_id: product!.public_id,
+      }),
+    onSuccess: (conv) => {
+      navigate(`/messages?c=${encodeURIComponent(conv.public_id)}`)
+    },
+    onError: (err) => {
+      toast.error(
+        'No se pudo iniciar la conversación',
+        err instanceof ApiError ? err.message : 'Intenta nuevamente.'
+      )
+    },
+  })
+
+  const handleContactSeller = () => {
+    if (!isAuthenticated) {
+      toast.info('Inicia sesión para escribir al vendedor')
+      navigate('/auth', { state: { from: `/products/${publicId}` } })
+      return
+    }
+    startChatMutation.mutate()
+  }
 
   const handleAdd = (goToCheckout = false) => {
     if (!isAuthenticated) {
@@ -263,10 +290,24 @@ export function ProductDetailPage() {
                 {product.name}
               </h1>
               {product.seller_id && (
-                <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-ink-muted">
-                  <Store className="h-3.5 w-3.5 text-forest" strokeWidth={1.6} />
-                  Vendido por tienda verificada <span className="font-mono">#{product.seller_id}</span>
-                </p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+                    <Store className="h-3.5 w-3.5 text-forest" strokeWidth={1.6} />
+                    Vendido por tienda verificada{' '}
+                    <span className="font-mono">#{product.seller_id}</span>
+                  </p>
+                  {user?.seller_info?.seller_id !== product.seller_id && (
+                    <button
+                      type="button"
+                      disabled={startChatMutation.isPending}
+                      onClick={handleContactSeller}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-ink underline underline-offset-4 transition-colors hover:text-terracotta disabled:opacity-50"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.6} />
+                      Preguntar al vendedor
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 

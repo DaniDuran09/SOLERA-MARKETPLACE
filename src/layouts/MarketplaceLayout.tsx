@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   LogOut,
   Menu,
+  MessageSquare,
   Package,
   Search,
   ShoppingBag,
@@ -185,6 +186,14 @@ export function MarketplaceLayout() {
                         >
                           <Package className="h-3.5 w-3.5" strokeWidth={1.6} />
                           Mis pedidos y envíos
+                        </Link>
+                        <Link
+                          to="/messages"
+                          onClick={() => setAccountMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-[4px] px-3 py-2 text-xs text-ink-muted hover:bg-stone hover:text-ink"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          Mensajes
                         </Link>
                         <Link
                           to={user?.is_seller ? '/seller' : '/seller/onboarding'}

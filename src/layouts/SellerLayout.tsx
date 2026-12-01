@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  MessageSquare,
   PlusCircle,
   Truck,
   Warehouse,
@@ -22,6 +23,7 @@ const SELLER_NAV = [
   { to: '/seller/products/new', label: 'Publicar producto', icon: PlusCircle, end: true },
   { to: '/seller/warehouses', label: 'Almacenes', icon: Warehouse, end: true },
   { to: '/seller/shipments', label: 'Envíos y guías', icon: Truck, end: true },
+  { to: '/seller/messages', label: 'Mensajes', icon: MessageSquare, end: true },
 ]
 
 export function SellerLayout() {

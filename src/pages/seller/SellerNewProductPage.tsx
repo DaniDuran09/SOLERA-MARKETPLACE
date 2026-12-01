@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/Primitives'
 import { useToast } from '@/context/ToastContext'
 import { flattenCategories, formatCurrency } from '@/lib/format'
+import type { AllowedImageContentType } from '@/types/api'
 
 interface AttributeRow {
   id: string
@@ -20,34 +21,12 @@ interface AttributeRow {
   isList: boolean
 }
 
-async function compressImageToDataUrl(file: File, maxDimension = 640, quality = 0.72): Promise<string> {
-  const objectUrl = URL.createObjectURL(file)
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image()
-      el.onload = () => resolve(el)
-      el.onerror = () => reject(new Error(`No se pudo leer la imagen "${file.name}".`))
-      el.src = objectUrl
-    })
-
-    const scale = Math.min(1, maxDimension / Math.max(img.width, img.height))
-    const width = Math.max(1, Math.round(img.width * scale))
-    const height = Math.max(1, Math.round(img.height * scale))
-
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('No se pudo procesar la imagen en este navegador.')
-
-    ctx.drawImage(img, 0, 0, width, height)
-    const webp = canvas.toDataURL('image/webp', quality)
-    if (webp.startsWith('data:image/webp')) return webp
-    return canvas.toDataURL('image/jpeg', quality)
-  } finally {
-    URL.revokeObjectURL(objectUrl)
-  }
-}
+const ALLOWED_IMAGE_TYPES: AllowedImageContentType[] = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]
 
 export function SellerNewProductPage() {
   const navigate = useNavigate()
@@ -61,9 +40,8 @@ export function SellerNewProductPage() {
   const [warehouseId, setWarehouseId] = useState('')
   const [tagInput, setTagInput] = useState('')
   const [tags, setTags] = useState<string[]>([])
-  const [imageUrlInput, setImageUrlInput] = useState('')
   const [images, setImages] = useState<string[]>([])
-  const [processingImages, setProcessingImages] = useState(false)
+  const [uploadingImages, setUploadingImages] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [attributes, setAttributes] = useState<AttributeRow[]>([
     { id: '1', key: 'Color', value: '', isList: false },
@@ -103,57 +81,67 @@ export function SellerNewProductPage() {
     setTagInput('')
   }
 
-  const addImage = () => {
-    const raw = imageUrlInput.trim()
-    if (!raw) return
-    const normalized = /^https?:\/\//i.test(raw) || raw.startsWith('data:image/')
-      ? raw
-      : `https://${raw}`
-    try {
-      new URL(normalized)
-    } catch {
-      setErrorMsg('Ingresa una URL de imagen válida (por ejemplo, https://...).')
-      return
-    }
-    setErrorMsg(null)
-    if (!images.includes(normalized)) {
-      setImages((prev) => [...prev, normalized])
-    }
-    setImageUrlInput('')
-  }
-
   const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
     if (files.length === 0) return
 
     setErrorMsg(null)
-    setProcessingImages(true)
+    setUploadingImages(true)
     try {
       const remainingSlots = Math.max(0, 5 - images.length)
       if (remainingSlots === 0) {
-        setErrorMsg('Puedes agregar hasta 5 imágenes por producto.')
+        setErrorMsg('Puedes subir hasta 5 imágenes por producto.')
         return
       }
-      const toProcess = files.slice(0, remainingSlots)
-      const encoded: string[] = []
-      for (const file of toProcess) {
-        if (!file.type.startsWith('image/')) {
-          setErrorMsg(`El archivo "${file.name}" no es una imagen válida.`)
+
+      const toUpload = files.slice(0, remainingSlots)
+      const uploadedUrls: string[] = []
+
+      for (const file of toUpload) {
+        const contentType = file.type.toLowerCase() as AllowedImageContentType
+        if (!ALLOWED_IMAGE_TYPES.includes(contentType)) {
+          setErrorMsg(
+            `Formato no soportado para "${file.name}". Usa JPG, PNG, WebP o GIF.`
+          )
           continue
         }
-        const dataUrl = await compressImageToDataUrl(file)
-        encoded.push(dataUrl)
+
+        // 1. Solicitar Presigned URL al backend (POST /sellers/me/products/upload-url)
+        const presigned = await sellerApi.createProductUploadUrl(contentType)
+
+        // 2. Subir archivo binario directamente a S3
+        const putRes = await fetch(presigned.upload_url, {
+          method: 'PUT',
+          headers: { 'Content-Type': presigned.content_type || contentType },
+          body: file,
+        })
+
+        if (!putRes.ok) {
+          throw new Error(
+            `Error al subir "${file.name}" al almacenamiento de imágenes (HTTP ${putRes.status}).`
+          )
+        }
+
+        uploadedUrls.push(presigned.public_url)
       }
-      if (encoded.length > 0) {
-        setImages((prev) => [...prev, ...encoded])
+
+      if (uploadedUrls.length > 0) {
+        setImages((prev) => [...prev, ...uploadedUrls])
         toast.success(
-          encoded.length === 1 ? 'Imagen añadida' : `${encoded.length} imágenes añadidas`
+          uploadedUrls.length === 1 ? 'Imagen subida' : `${uploadedUrls.length} imágenes subidas`
         )
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'No pudimos procesar la imagen.')
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'No se pudo subir la imagen.'
+      setErrorMsg(msg)
+      toast.error('Error al subir imagen', msg)
     } finally {
-      setProcessingImages(false)
+      setUploadingImages(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
@@ -187,26 +175,8 @@ export function SellerNewProductPage() {
       setErrorMsg('El inventario inicial debe ser 0 o mayor.')
       return
     }
-    // Si el usuario pegó una URL en el input pero olvidó pulsar "Añadir", incluirla automáticamente
-    let finalImages = [...images]
-    if (imageUrlInput.trim()) {
-      const raw = imageUrlInput.trim()
-      const normalized = /^https?:\/\//i.test(raw) || raw.startsWith('data:image/')
-        ? raw
-        : `https://${raw}`
-      try {
-        new URL(normalized)
-        if (!finalImages.includes(normalized)) {
-          finalImages = [...finalImages, normalized]
-        }
-      } catch {
-        setErrorMsg('La URL de imagen escrita no es válida.')
-        return
-      }
-    }
-
-    if (finalImages.length === 0) {
-      setErrorMsg('Agrega al menos una imagen desde tu dispositivo o mediante URL.')
+    if (images.length === 0) {
+      setErrorMsg('Sube al menos una imagen del producto antes de publicar.')
       return
     }
 
@@ -233,7 +203,7 @@ export function SellerNewProductPage() {
       initial_stock: parsedStock,
       warehouse_id: resolvedWarehouse,
       tags: tags.length > 0 ? tags : undefined,
-      images: finalImages,
+      images,
       attributes: attributesMap,
     })
   }
@@ -420,22 +390,21 @@ export function SellerNewProductPage() {
             </div>
           </section>
 
-          {/* Section 3: Image Gallery (Device Upload + URL) */}
+          {/* Section 3: Direct S3 Image Upload via Presigned URL */}
           <section className="space-y-4 rounded-[6px] border border-line bg-surface p-6">
             <div>
               <h2 className="font-editorial text-xl font-normal text-ink">3. Galería de imágenes</h2>
               <p className="mt-1 text-xs text-ink-muted">
-                Sube fotos directamente desde tu dispositivo o pega un enlace. La primera imagen será
-                la portada del producto (máx. 5 imágenes).
+                Sube fotos directamente desde tu dispositivo. La primera imagen será la portada del
+                producto (máx. 5 imágenes).
               </p>
             </div>
 
-            {/* Direct device file picker */}
             <div>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 multiple
                 onChange={(e) => void handleFileUpload(e)}
                 className="hidden"
@@ -443,44 +412,21 @@ export function SellerNewProductPage() {
               />
               <button
                 type="button"
-                disabled={processingImages || images.length >= 5}
+                disabled={uploadingImages || images.length >= 5}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[4px] border border-dashed border-line-strong bg-canvas px-4 py-7 text-center transition-colors hover:border-ink hover:bg-stone/50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[4px] border border-dashed border-line-strong bg-canvas px-4 py-8 text-center transition-colors hover:border-ink hover:bg-stone/50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Upload className="h-5 w-5 text-ink-muted" strokeWidth={1.6} />
                 <span className="text-sm font-medium text-ink">
-                  {processingImages
-                    ? 'Optimizando imágenes...'
+                  {uploadingImages
+                    ? 'Subiendo imágenes...'
                     : 'Seleccionar imágenes desde tu dispositivo'}
                 </span>
                 <span className="text-xs text-ink-subtle">
-                  JPG, PNG o WebP · Se optimizan automáticamente
+                  JPG, PNG, WebP o GIF · {images.length} / 5 cargadas
                 </span>
               </button>
             </div>
-
-            {/* Optional URL input */}
-            <FormField label="O pegar URL de imagen" htmlFor="prod_img_url">
-              <div className="flex gap-2">
-                <Input
-                  id="prod_img_url"
-                  type="text"
-                  placeholder="https://ejemplo.com/imagen-producto.jpg"
-                  value={imageUrlInput}
-                  onChange={(e) => setImageUrlInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      addImage()
-                    }
-                  }}
-                />
-                <Button type="button" variant="outline" onClick={addImage}>
-                  <Plus className="h-4 w-4" />
-                  Añadir
-                </Button>
-              </div>
-            </FormField>
 
             {images.length > 0 && (
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">

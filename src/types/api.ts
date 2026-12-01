@@ -42,10 +42,44 @@ export interface VerifyPhoneCodeRequest {
   code: string
 }
 
+export interface SendEmailCodeRequest {
+  email: string
+}
+
+export interface VerifyEmailCodeRequest {
+  email: string
+  code: string
+}
+
+export interface LoginRequest {
+  email?: string
+  country_code?: string
+  phone_number?: string
+  password: string
+}
+
+export type OAuthProvider = 'google' | 'github'
+
+export interface OAuthUrlResponse {
+  provider: 'GOOGLE' | 'GITHUB'
+  authorization_url: string
+  state: string
+  expires_in: number
+}
+
+export interface OAuthCallbackRequest {
+  code?: string
+  state?: string
+  redirect_uri?: string
+  id_token?: string
+}
+
 export interface RegisterUserRequest {
   onboarding_token: string
   first_name: string
   last_name: string
+  password: string
+  email?: string | null
   birthday?: string | null
 }
 
@@ -65,7 +99,9 @@ export interface UserProfile {
   first_name: string
   last_name: string
   birthday?: string | null
-  phone?: UserPhone
+  email?: string | null
+  email_validated?: boolean
+  phone?: UserPhone | null
   is_seller: boolean
   seller_info?: SellerInfo | null
   created_at: string
@@ -78,7 +114,8 @@ export interface UpdateUserProfileRequest {
 }
 
 export interface AuthResponse {
-  is_new_user: boolean
+  is_new_user?: boolean
+  provider?: 'GOOGLE' | 'GITHUB' | null
   onboarding_token?: string | null
   access_token?: string | null
   expires_in?: number
@@ -345,4 +382,94 @@ export interface CreateDiscountRequest {
 export interface UpdateShipmentRequest {
   tracking_number?: string
   status?: ShipmentStatus
+}
+
+export type AllowedImageContentType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'
+
+export interface ProductUploadUrlResponse {
+  upload_url: string
+  public_url: string
+  object_key: string
+  content_type: string
+  expires_in_seconds: number
+}
+
+export interface SellerMetricsResponse {
+  seller_id: number
+  total_products: number
+  total_orders: number
+  total_units_sold: number
+  total_revenue: number
+  shipments: {
+    preparing: number
+    shipped: number
+    delivered: number
+  }
+  updated_at?: string | null
+}
+
+// ==========================================
+// CHAT (BUYER <-> SELLER)
+// ==========================================
+export interface ChatConversationCreateRequest {
+  seller_id: number
+  product_public_id?: string | null
+  order_id?: number | null
+}
+
+export interface ChatConversationCreateResponse {
+  id: number
+  public_id: string
+  buyer_user_id: number
+  seller_id: number
+  product_public_id?: string | null
+  order_id?: number | null
+  created_at: string
+  updated_at?: string | null
+}
+
+export interface ChatConversationSummary {
+  conversation_id: string
+  buyer_user_id: number
+  seller_id: number
+  seller_user_id: number
+  product_public_id?: string | null
+  order_id?: number | null
+  updated_at?: string | null
+  buyer_first_name?: string
+  buyer_last_name?: string
+  seller_first_name?: string
+  seller_last_name?: string
+  last_message?: string | null
+  unread_count: number
+}
+
+export interface ChatMessage {
+  id: number
+  conversation_id?: string
+  sender_user_id: number
+  sender_name?: string
+  sender_first_name?: string
+  body: string
+  read_at?: string | null
+  created_at: string
+}
+
+export interface ChatMessagesListResponse {
+  conversation_id: string
+  messages: ChatMessage[]
+}
+
+export interface ChatSendMessageRequest {
+  body: string
+}
+
+export interface ChatSendMessageResponse {
+  delivered_ws: boolean
+  message: ChatMessage
+}
+
+export interface ChatMarkReadResponse {
+  conversation_id: string
+  marked_read: number
 }

@@ -12,6 +12,8 @@ import { CartPage } from '@/pages/CartPage'
 import { CatalogPage } from '@/pages/CatalogPage'
 import { CheckoutPage } from '@/pages/CheckoutPage'
 import { HomePage } from '@/pages/HomePage'
+import { MessagesPage } from '@/pages/MessagesPage'
+import { OAuthCallbackPage } from '@/pages/OAuthCallbackPage'
 import { OrderDetailPage } from '@/pages/OrderDetailPage'
 import { OrdersPage } from '@/pages/OrdersPage'
 import { ProductDetailPage } from '@/pages/ProductDetailPage'
@@ -56,6 +58,8 @@ export function App() {
             <Routes>
               {/* Standalone Auth Flow */}
               <Route path="/auth" element={<AuthPage />} />
+              <Route path="/auth/oauth/:provider/callback" element={<OAuthCallbackPage />} />
+              <Route path="/auth/:provider/callback" element={<OAuthCallbackPage />} />
 
               {/* Public & Buyer Marketplace Routes */}
               <Route element={<MarketplaceLayout />}>
@@ -68,6 +72,7 @@ export function App() {
                   <Route path="/checkout" element={<CheckoutPage />} />
                   <Route path="/orders" element={<OrdersPage />} />
                   <Route path="/orders/:orderId" element={<OrderDetailPage />} />
+                  <Route path="/messages" element={<MessagesPage />} />
                   <Route path="/account" element={<AccountPage />} />
                   <Route path="/seller/onboarding" element={<SellerOnboardingPage />} />
                 </Route>
@@ -84,6 +89,7 @@ export function App() {
                   <Route path="products/new" element={<SellerNewProductPage />} />
                   <Route path="warehouses" element={<SellerWarehousesPage />} />
                   <Route path="shipments" element={<SellerShipmentsPage />} />
+                  <Route path="messages" element={<MessagesPage embedded />} />
                 </Route>
               </Route>
             </Routes>

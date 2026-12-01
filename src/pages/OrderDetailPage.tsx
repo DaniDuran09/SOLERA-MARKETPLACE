@@ -1,9 +1,10 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, Copy, Store, Truck } from 'lucide-react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ArrowLeft, CheckCircle2, Copy, MessageSquare, Store, Truck } from 'lucide-react'
 import { ApiError } from '@/api/client'
-import { ordersApi } from '@/api/services'
-import { ErrorState, StatusBadge } from '@/components/ui/Primitives'
+import { chatApi, ordersApi } from '@/api/services'
+import { Button, ErrorState, StatusBadge } from '@/components/ui/Primitives'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
 import {
   formatCurrency,
@@ -18,9 +19,28 @@ const TRACKING_STEPS = ['En preparación', 'Enviado', 'En tránsito', 'Entregado
 export function OrderDetailPage() {
   const { orderId } = useParams<{ orderId: string }>()
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const { user } = useAuth()
   const toast = useToast()
   const justConfirmed = searchParams.get('confirmed') === '1'
   const numericId = Number(orderId)
+
+  const startChatMutation = useMutation({
+    mutationFn: ({ sellerId }: { sellerId: number }) =>
+      chatApi.createOrGetConversation({
+        seller_id: sellerId,
+        order_id: numericId,
+      }),
+    onSuccess: (conv) => {
+      navigate(`/messages?c=${encodeURIComponent(conv.public_id)}`)
+    },
+    onError: (err) => {
+      toast.error(
+        'No se pudo abrir el chat',
+        err instanceof ApiError ? err.message : 'Intenta nuevamente.'
+      )
+    },
+  })
 
   const {
     data: order,
@@ -158,7 +178,21 @@ export function OrderDetailPage() {
                         <span className="font-mono">{formatCurrency(shipment.shipping_cost)}</span>
                       </p>
                     </div>
-                    <StatusBadge label={sMeta.label} tone={sMeta.tone} />
+                    <div className="flex items-center gap-2.5">
+                      <StatusBadge label={sMeta.label} tone={sMeta.tone} />
+                      {user?.seller_info?.seller_id !== shipment.seller_id && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={startChatMutation.isPending}
+                          onClick={() => startChatMutation.mutate({ sellerId: shipment.seller_id })}
+                        >
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Escribir al vendedor
+                        </Button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Stepper */}

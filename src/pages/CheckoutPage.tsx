@@ -12,7 +12,7 @@ import {
   Truck,
 } from 'lucide-react'
 import { ApiError } from '@/api/client'
-import { cartApi, userApi } from '@/api/services'
+import { cartApi, ordersApi, userApi } from '@/api/services'
 import {
   AddressFormModal,
   PaymentMethodFormModal,
@@ -114,26 +114,59 @@ export function CheckoutPage() {
       toast.success('Compra confirmada', `Orden #${order.order_id} creada exitosamente.`)
       navigate(`/orders/${order.order_id}?confirmed=1`, { replace: true })
     },
-    onError: (err) => {
+    onError: async (err) => {
       if (err instanceof ApiError && err.status === 409) {
         toast.error('Conflicto de inventario', err.message)
-      } else {
-        toast.error(
-          'No se pudo procesar tu compra',
-          err instanceof ApiError ? err.message : 'Verifica tus datos e intenta de nuevo.'
-        )
+        return
       }
+
+      // Recuperación automática si el backend creó la orden pero expiró el timeout (500)
+      // o si el carrito ya se cerró al procesarse la orden
+      const isPossibleTimeoutOrClosedCart =
+        err instanceof ApiError &&
+        (err.status >= 500 || err.message.toLowerCase().includes('carrito'))
+
+      if (isPossibleTimeoutOrClosedCart) {
+        try {
+          const [freshCart, latestOrders] = await Promise.all([
+            cartApi.getCart(),
+            ordersApi.getOrders(1, 1),
+          ])
+          const latest = latestOrders.data?.[0]
+          const isRecentOrder =
+            latest && Date.now() - new Date(latest.created_at).getTime() < 90_000
+
+          if (freshCart.items.length === 0 && isRecentOrder) {
+            queryClient.setQueryData(['cart'], freshCart)
+            void queryClient.invalidateQueries({ queryKey: ['orders'] })
+            toast.success('Compra confirmada', `Orden #${latest.order_id} creada exitosamente.`)
+            navigate(`/orders/${latest.order_id}?confirmed=1`, { replace: true })
+            return
+          }
+        } catch {
+          // Si no se puede verificar, mostrar el error original
+        }
+      }
+
+      toast.error(
+        'No se pudo procesar tu compra',
+        err instanceof ApiError ? err.message : 'Verifica tus datos e intenta de nuevo.'
+      )
     },
   })
 
+  const hasValidPayment =
+    Boolean(selectedPaymentId) && paymentMethods.some((p) => p.id === selectedPaymentId)
+
   const canSubmit =
+    !checkoutMutation.isPending &&
     Boolean(selectedAddressId) &&
-    Boolean(selectedPaymentId) &&
+    hasValidPayment &&
     shippingQuotes.length > 0 &&
     shippingQuotes.every((q) => Boolean(shippingBySeller[q.seller_id]))
 
   const handleCheckout = () => {
-    if (!canSubmit || !selectedAddressId || !selectedPaymentId) return
+    if (!canSubmit || !selectedAddressId || !selectedPaymentId || checkoutMutation.isPending) return
     checkoutMutation.mutate({
       shipping_address_id: selectedAddressId,
       payment_method_id: selectedPaymentId,

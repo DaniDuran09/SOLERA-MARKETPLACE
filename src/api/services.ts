@@ -3,13 +3,25 @@ import type {
   AddCartItemRequest,
   AddressInput,
   AddressResponse,
+  AllowedImageContentType,
   AuthResponse,
   CartResponse,
   CategoryNode,
+  ChatConversationCreateRequest,
+  ChatConversationCreateResponse,
+  ChatConversationSummary,
+  ChatMarkReadResponse,
+  ChatMessagesListResponse,
+  ChatSendMessageRequest,
+  ChatSendMessageResponse,
   CheckoutRequest,
   CreateDiscountRequest,
   CreateSellerProductRequest,
   CreateWarehouseRequest,
+  LoginRequest,
+  OAuthCallbackRequest,
+  OAuthProvider,
+  OAuthUrlResponse,
   OrderResponse,
   PaginatedResponse,
   PaymentMethodInput,
@@ -17,10 +29,13 @@ import type {
   ProductDetail,
   ProductQueryParams,
   ProductSummary,
+  ProductUploadUrlResponse,
   RegisterUserRequest,
+  SellerMetricsResponse,
   SellerOnboardingRequest,
   SellerOnboardingResponse,
   SellerShippingQuote,
+  SendEmailCodeRequest,
   SendPhoneCodeRequest,
   SendPhoneCodeResponse,
   ShipmentResponse,
@@ -29,6 +44,7 @@ import type {
   UpdateShipmentRequest,
   UpdateUserProfileRequest,
   UserProfile,
+  VerifyEmailCodeRequest,
   VerifyPhoneCodeRequest,
   WarehouseResponse,
 } from '@/types/api'
@@ -37,6 +53,12 @@ import type {
 // 1. AUTH & ONBOARDING
 // ==========================================
 export const authApi = {
+  login: (data: LoginRequest) =>
+    apiRequest<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: data,
+    }),
+
   sendPhoneCode: (data: SendPhoneCodeRequest) =>
     apiRequest<SendPhoneCodeResponse>('/auth/phone/send-code', {
       method: 'POST',
@@ -49,8 +71,31 @@ export const authApi = {
       body: data,
     }),
 
+  sendEmailCode: (data: SendEmailCodeRequest) =>
+    apiRequest<SendPhoneCodeResponse>('/auth/email/send-code', {
+      method: 'POST',
+      body: data,
+    }),
+
+  verifyEmailCode: (data: VerifyEmailCodeRequest) =>
+    apiRequest<AuthResponse>('/auth/email/verify', {
+      method: 'POST',
+      body: data,
+    }),
+
   register: (data: RegisterUserRequest) =>
     apiRequest<AuthResponse>('/auth/register', {
+      method: 'POST',
+      body: data,
+    }),
+
+  getOAuthUrl: (provider: OAuthProvider, redirectUri?: string) =>
+    apiRequest<OAuthUrlResponse>(`/auth/oauth/${provider}/url`, {
+      query: { redirect_uri: redirectUri },
+    }),
+
+  oauthCallback: (provider: OAuthProvider, data: OAuthCallbackRequest) =>
+    apiRequest<AuthResponse>(`/auth/oauth/${provider}/callback`, {
       method: 'POST',
       body: data,
     }),
@@ -191,6 +236,13 @@ export const sellerApi = {
       auth: true,
     }),
 
+  createProductUploadUrl: (contentType: AllowedImageContentType) =>
+    apiRequest<ProductUploadUrlResponse>('/sellers/me/products/upload-url', {
+      method: 'POST',
+      body: { content_type: contentType },
+      auth: true,
+    }),
+
   createProduct: (data: CreateSellerProductRequest) =>
     apiRequest<ProductDetail>('/sellers/me/products', {
       method: 'POST',
@@ -212,6 +264,9 @@ export const sellerApi = {
       auth: true,
     }),
 
+  getMetrics: () =>
+    apiRequest<SellerMetricsResponse>('/sellers/me/metrics', { auth: true }),
+
   getShipments: () =>
     apiRequest<ShipmentResponse[]>('/sellers/me/shipments', { auth: true }),
 
@@ -221,4 +276,47 @@ export const sellerApi = {
       body: data,
       auth: true,
     }),
+}
+
+// ==========================================
+// 7. CHAT (BUYER <-> SELLER)
+// ==========================================
+export const chatApi = {
+  createOrGetConversation: (data: ChatConversationCreateRequest) =>
+    apiRequest<ChatConversationCreateResponse>('/chat/conversations', {
+      method: 'POST',
+      body: data,
+      auth: true,
+    }),
+
+  listConversations: () =>
+    apiRequest<ChatConversationSummary[]>('/chat/conversations', { auth: true }),
+
+  listMessages: (conversationId: string, limit = 50) =>
+    apiRequest<ChatMessagesListResponse>(
+      `/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
+      {
+        query: { limit },
+        auth: true,
+      }
+    ),
+
+  sendMessage: (conversationId: string, data: ChatSendMessageRequest) =>
+    apiRequest<ChatSendMessageResponse>(
+      `/chat/conversations/${encodeURIComponent(conversationId)}/messages`,
+      {
+        method: 'POST',
+        body: data,
+        auth: true,
+      }
+    ),
+
+  markRead: (conversationId: string) =>
+    apiRequest<ChatMarkReadResponse>(
+      `/chat/conversations/${encodeURIComponent(conversationId)}/read`,
+      {
+        method: 'PATCH',
+        auth: true,
+      }
+    ),
 }
